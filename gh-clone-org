@@ -13,12 +13,16 @@ usage()
   echo "    Clone path. Default: current directory."
   echo "  -t, --topic TOPIC"
   echo "    Clone repositories with this topic"
+  echo "  -S, --shallow"
+  echo "    Clone repositories with --depth 1"
   echo "  -s --search QUERY"
   echo "    Clone repositories found by this search string. If this is provided '-t' will be ignored."
   echo "    Example: -s \"is:public language:go\""
   echo "    See: https://docs.github.com/en/github/searching-for-information-on-github/searching-on-github/searching-for-repositories"
   echo "  -n, --dry-run"
   echo "    Do not actually clone, just show what would be cloned"
+  echo "  -1, --single-threaded"
+  echo "    Clone one repository at a time, instead of in parallel."
   echo "  -h, --help"
   echo "    Display this message."
 }
@@ -42,6 +46,9 @@ urlencode() {
   LC_COLLATE=$old_lc_collate
 }
 
+GIT_PULL_ARGS=()
+GIT_CLONE_ARGS=()
+
 while [ "$1" != "" ]
 do
   case $1 in
@@ -56,10 +63,14 @@ do
     -p | --path ) shift
       CLONE_PATH="$1"
       ;;
+    -S | --shallow ) GIT_CLONE_ARGS+=("--depth=1") GIT_PULL_ARGS+=("--depth=1")
+      ;;
     -s | --search ) shift
       SEARCH="$1"
       ;;
     -n | --dry-run) DRY_RUN="true"
+      ;;
+    -1 | --single-threaded) SINGLE="true"
       ;;
     -h | --help ) usage
       exit
@@ -144,18 +155,29 @@ fi
 mkdir -p "$CLONE_PATH"
 cd "$CLONE_PATH"
 
-set +e
-for repo in $REPOS
-do
-  d=${repo#*/}
+clone_or_update() {
+  local -r repo="$1"
+  local -r d=${repo#*/}
   if [ -d "$d" ]
   then
     echo "'$d' already exists, attempting to checkout the default branch and pull"
     cd "$d"
     default_branch="$(gh api "repos/$repo" -q '.default_branch')"
-    git checkout "$default_branch" && git pull
+    git checkout "$default_branch" && git pull "${GIT_PULL_ARGS[@]}"
     cd ..
   else
-    gh repo clone "$repo"
+    gh repo clone "$repo" -- "${GIT_CLONE_ARGS[@]}"
   fi
-done
+}
+export -f clone_or_update
+
+set +e
+if command -v parallel &> /dev/null && [ "$SINGLE" != "true" ]
+then
+  echo "$REPOS" | parallel -j 10 --bar clone_or_update
+else
+  for repo in $REPOS
+  do
+    clone_or_update "$repo"
+  done
+fi
