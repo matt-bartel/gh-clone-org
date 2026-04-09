@@ -4,7 +4,7 @@ set -e
 
 usage()
 {
-  echo "gh clone-org [-t TOPIC] [-s QUERY] [-p PATH] [-y] ORG"
+  echo "gh clone-org [-t TOPIC] [-s QUERY] [-p PATH] [-g HOSTNAME] [-y] [--skip-existing] ORG"
   echo "  ORG"
   echo "    Github organization. Required if the GITHUB_ORG environment variable is not set."
   echo "  -y, --yes"
@@ -17,6 +17,11 @@ usage()
   echo "    Clone repositories found by this search string. If this is provided '-t' will be ignored."
   echo "    Example: -s \"is:public language:go\""
   echo "    See: https://docs.github.com/en/github/searching-for-information-on-github/searching-on-github/searching-for-repositories"
+  echo "  -g, --ghes-hostname HOSTNAME"
+  echo "    GitHub Enterprise Server hostname (e.g. github.example.com)."
+  echo "    Can also be set via the GH_HOST environment variable."
+  echo "  --skip-existing"
+  echo "    Skip repositories that have already been cloned (do not checkout or pull)."
   echo "  -n, --dry-run"
   echo "    Do not actually clone, just show what would be cloned"
   echo "  -h, --help"
@@ -59,6 +64,11 @@ do
     -s | --search ) shift
       SEARCH="$1"
       ;;
+    -g | --ghes-hostname ) shift
+      GHES_HOSTNAME="$1"
+      ;;
+    --skip-existing) SKIP_EXISTING="true"
+      ;;
     -n | --dry-run) DRY_RUN="true"
       ;;
     -h | --help ) usage
@@ -69,6 +79,19 @@ do
   esac
   shift
 done
+
+# Use GH_HOST as fallback if --ghes-hostname was not provided
+if [ -z "$GHES_HOSTNAME" ] && [ -n "$GH_HOST" ]
+then
+  GHES_HOSTNAME="$GH_HOST"
+fi
+
+# Build hostname args for gh api calls
+GH_API_ARGS=()
+if [ -n "$GHES_HOSTNAME" ]
+then
+  GH_API_ARGS+=(--hostname "$GHES_HOSTNAME")
+fi
 
 if [ -z "$GITHUB_ORG" ]
 then
@@ -89,7 +112,7 @@ else
   # The search api only returns up to 1000 items. If no additional search params are provided we should
   # use the orgs or users apis so we can get everything.
   JQ_QUERY='.[].full_name'
-  if [ "$(gh api "users/$GITHUB_ORG" -q '.type')" = "Organization" ]
+  if [ "$(gh api "${GH_API_ARGS[@]}" "users/$GITHUB_ORG" -q '.type')" = "Organization" ]
   then
     QUERY="orgs/$GITHUB_ORG/repos"
   else
@@ -98,7 +121,7 @@ else
 fi
 
 echo "Retrieving the list of repositories: $QUERY"
-REPOS=$(gh api --paginate "$QUERY" -q "$JQ_QUERY")
+REPOS=$(gh api "${GH_API_ARGS[@]}" --paginate "$QUERY" -q "$JQ_QUERY")
 
 if [ -z "$REPOS" ]
 then
@@ -150,12 +173,22 @@ do
   d=${repo#*/}
   if [ -d "$d" ]
   then
-    echo "'$d' already exists, attempting to checkout the default branch and pull"
-    cd "$d"
-    default_branch="$(gh api "repos/$repo" -q '.default_branch')"
-    git checkout "$default_branch" && git pull
-    cd ..
+    if [ "$SKIP_EXISTING" = "true" ]
+    then
+      echo "'$d' already exists, skipping"
+    else
+      echo "'$d' already exists, attempting to checkout the default branch and pull"
+      cd "$d"
+      default_branch="$(gh api "${GH_API_ARGS[@]}" "repos/$repo" -q '.default_branch')"
+      git checkout "$default_branch" && git pull
+      cd ..
+    fi
   else
-    gh repo clone "$repo"
+    if [ -n "$GHES_HOSTNAME" ]
+    then
+      gh repo clone "$GHES_HOSTNAME/$repo"
+    else
+      gh repo clone "$repo"
+    fi
   fi
 done

@@ -11,7 +11,7 @@ gh extension install matt-bartel/gh-clone-org
 ## Usage
 
 ```txt
-gh clone-org [-t TOPIC] [-s QUERY] [-p PATH] [-y] ORG
+gh clone-org [-t TOPIC] [-s QUERY] [-p PATH] [-g HOSTNAME] [-y] ORG
   ORG
     Github organization. Required if the GITHUB_ORG environment variable is not set.
   -y, --yes
@@ -24,6 +24,9 @@ gh clone-org [-t TOPIC] [-s QUERY] [-p PATH] [-y] ORG
     Clone repositories found by this search string. If this is provided '-t' will be ignored.
     Example: -s "is:public language:go"
     See: https://docs.github.com/en/github/searching-for-information-on-github/searching-on-github/searching-for-repositories
+  -g, --ghes-hostname HOSTNAME
+    GitHub Enterprise Server hostname (e.g. github.example.com).
+    Can also be set via the GH_HOST environment variable.
   -n, --dry-run
     Do not actually clone, just show what would be cloned
   -h, --help
